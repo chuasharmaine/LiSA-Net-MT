@@ -53,7 +53,7 @@ params_ISIC_2018 = {
         0: "MEL", # Melanoma
         1: "NV", # Melanocytic nevus
         2: "BCC", # Basal cell carcinoma
-        3: "AKIEC", # Actinic keratosis
+        3: "AKIEC", # Actinic Keratoses and Intraepithelial Carcinoma
         4: "BKL", # Benign keratosis
         5: "DF", # Dermatofibroma
         6: "VASC"  # Vascular lesion

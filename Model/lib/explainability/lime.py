@@ -16,13 +16,15 @@ from skimage.segmentation import find_boundaries, slic
 
 
 class LIME:
-    def __init__(self, model, normalize_means=None, normalize_stds=None, style="original", seed=1777777):
+    def __init__(self, model, normalize_means=None, normalize_stds=None, style="original", seed=1777777,
+                 num_samples=1000):
         self.model = model
         self.model.eval()
         self.normalize_means = np.asarray(normalize_means if normalize_means is not None else (0.0, 0.0, 0.0), dtype=np.float32,).reshape(1, 1, 1, -1)
         self.normalize_stds = np.asarray(normalize_stds if normalize_stds is not None else (1.0, 1.0, 1.0), dtype=np.float32,).reshape(1, 1, 1, -1)
         self.style = style
         self.seed = seed
+        self.num_samples = num_samples
 
     def predict_fn(self, images):
         # convert numpy to torch tensor
@@ -73,7 +75,7 @@ class LIME:
             labels=(target_class,),
             top_labels=None,
             hide_color=None,
-            num_samples=1000,
+            num_samples=self.num_samples,
             random_seed=self.seed,
             segmentation_fn=lambda rgb: slic(rgb, n_segments=120, compactness=10,
                                               sigma=1, start_label=0, channel_axis=-1),

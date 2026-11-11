@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 CLASS_INFO = {
     "MEL": ("Melanoma", "Malignant", "#b83232"),
     "BCC": ("Basal Cell Carcinoma", "Malignant", "#d1534f"),
-    "AKIEC": ("Actinic Keratosis", "Malignant", "#e87868"),
+    "AKIEC": ("Actinic Keratoses and Intraepithelial Carcinoma (AKIEC)", "Premalignant", "#e69f00"),
     "NV": ("Melanocytic Nevus", "Benign", "#2368a2"),
     "BKL": ("Benign Keratosis", "Benign", "#3d83b8"),
     "DF": ("Dermatofibroma", "Benign", "#62a0c6"),
@@ -131,7 +131,7 @@ def build_distribution_chart(dataset, output_dir):
                   f"{count:,}  ({percentage:.1f}%)", va="center", fontsize=10)
 
     fig.text(.5, .02,
-             "Malignant classes are shown in red; benign classes are shown in blue. "
+             "Malignant classes are shown in red; premalignant is shown in amber; benign classes are shown in blue. "
              "Counts combine the local train, validation, and test splits.",
              ha="center", fontsize=9, color="#555555")
     fig.subplots_adjust(left=.25, right=.96, top=.88, bottom=.14)

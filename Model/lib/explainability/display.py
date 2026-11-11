@@ -8,18 +8,23 @@ from pathlib import Path
 
 import numpy as np
 import matplotlib.pyplot as plt
+import cv2
 from matplotlib.patches import Rectangle
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Normalize
 
 
-def lesion_crop(mask, padding=0.5, minimum_size=48):
-    """Include all foreground components, with half a lesion-width of context."""
+def lesion_crop(mask, padding=0.20, minimum_size=48):
+    """Crop around the largest predicted lesion component with modest context."""
     mask = np.asarray(mask, dtype=bool)
     height, width = mask.shape
-    ys, xs = np.where(mask)
-    if not len(xs):
+    if not mask.any():
         return (0, 0, width, height), False
+    component_count, components, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), connectivity=8)
+    if component_count <= 1:
+        return (0, 0, width, height), False
+    largest_component = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    ys, xs = np.where(components == largest_component)
     left, right = int(xs.min()), int(xs.max()) + 1
     top, bottom = int(ys.min()), int(ys.max()) + 1
     side = min(max(width, height), max(minimum_size, int(np.ceil(max(right-left, bottom-top) * (1+2*padding)))))

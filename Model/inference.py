@@ -58,7 +58,7 @@ params_ISIC_2018 = {
         0: "MEL", # Melanoma
         1: "NV", # Melanocytic nevus
         2: "BCC", # Basal cell carcinoma
-        3: "AKIEC", # Actinic keratosis
+        3: "AKIEC", # Actinic Keratoses and Intraepithelial Carcinoma
         4: "BKL", # Benign keratosis
         5: "DF", # Dermatofibroma
         6: "VASC"  # Vascular lesion
@@ -68,7 +68,7 @@ params_ISIC_2018 = {
         0: "Melanoma",
         1: "Melanocytic Nevus",
         2: "Basal Cell Carcinoma",
-        3: "Actinic Keratosis",
+        3: "Actinic Keratoses and Intraepithelial Carcinoma",
         4: "Benign Keratosis",
         5: "Dermatofibroma",
         6: "Vascular Lesion"
@@ -127,7 +127,7 @@ def parse_args():
     parser.add_argument("--seg_guided_cls", action="store_true", help="enable only for a checkpoint trained with segmentation-guided classification")
     parser.add_argument("--opticam_steps", type=int, default=100, help="Opti-CAM optimization iterations")
     parser.add_argument("--lime_style", choices=["original", "signed"], default="original", help="LIME visualization style")
-    parser.add_argument("--lime_regions", type=int, default=0, help="number of strongest LIME regions displayed; 0 adaptively selects 5-25 regions covering 90%% of explanation strength")
+    parser.add_argument("--lime_regions", type=int, default=0, help="number of strongest LIME regions displayed; 0 adaptively selects 5-25 regions, -1 displays all scored superpixels")
     parser.add_argument(
         "--show_zoom", "--show_zoom_row",
         dest="show_zoom_row",
@@ -295,7 +295,7 @@ def save_morphology_summary(summary, image_stem, display_name):
         writer.writerows(summary.items())
     return path
 
-# overlays the LIME scores on the original image, highlighting the strongest regions
+# overlays the LIME scores on the original image, highlighting selected regions
 def overlay_lime_scores(image, scores, alpha=0.7, num_regions=0, return_count=False):
     magnitude = np.abs(scores)
     scale = float(magnitude.max())
@@ -304,7 +304,11 @@ def overlay_lime_scores(image, scores, alpha=0.7, num_regions=0, return_count=Fa
         return (result, 0) if return_count else result
     values = np.unique(scores[scores != 0])
     ranked = sorted(values, key=lambda value: abs(float(value)), reverse=True)
-    if num_regions > 0:
+    if num_regions < 0:
+        # This changes only the visual report. Localization metrics are
+        # calculated separately with their own fixed top-positive threshold.
+        strongest = ranked
+    elif num_regions > 0:
         strongest = ranked[:num_regions]
     else:
         strengths = np.asarray([abs(float(value)) for value in ranked])
@@ -559,9 +563,14 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
                          output_tag=None):
     """Save the standard clinician-facing report and its Opti-CAM animation."""
     class_names = params_ISIC_2018["index_to_class_name_dict"]
-    malignant, benign = [0, 2, 3], [1, 4, 5, 6]
+    malignant, premalignant, benign = [0, 2], [3], [1, 4, 5, 6]
     predicted_class = int(np.argmax(probabilities))
-    predicted_category = "MALIGNANT" if predicted_class in malignant else "BENIGN"
+    if predicted_class in malignant:
+        predicted_category = "MALIGNANT"
+    elif predicted_class in premalignant:
+        predicted_category = "PREMALIGNANT"
+    else:
+        predicted_category = "BENIGN"
     image_stem = os.path.splitext(os.path.basename(image_path))[0]
     predicted_mask = np.asarray(predicted_mask).squeeze() > 0
     reference_mask = None if gt_mask is None else gt_mask.squeeze().cpu().numpy() > 0
@@ -584,29 +593,29 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
     fig = plt.figure(figsize=(18, 15 if show_zoom_row else 10), facecolor="white")
     if show_zoom_row:
         grid = gridspec.GridSpec(4, 3, figure=fig, width_ratios=[1.55, 1, 1],
-                                 height_ratios=[1, .62, 1, 1], left=.035, right=.975,
-                                 top=.90, bottom=.055, wspace=.10, hspace=.19)
+                                 height_ratios=[1, 1, 1, 1], left=.035, right=.975,
+                                 top=.90, bottom=.055, wspace=.10, hspace=.16)
     else:
-        grid = gridspec.GridSpec(2, 4, figure=fig, width_ratios=[1.85, 1, 1, 1],
+        grid = gridspec.GridSpec(2, 5, figure=fig, width_ratios=[1, 1.08, 1, 1, 1.08],
                                  height_ratios=[1, 1.15], left=.035, right=.975,
                                  top=.86, bottom=.075, wspace=.10, hspace=.22)
-    fig.suptitle(display_name, fontsize=20, fontweight="bold", color="#17365d", y=.985)
-    fig.text(.5, .952, f"Image {image_stem}", ha="center", fontsize=9.5, color="#666")
+    fig.suptitle(display_name, fontsize=20, fontweight="bold", color="#17365d", y=.990)
+    fig.text(.5, .945, f"Image {image_stem}", ha="center", fontsize=9.5, color="#666")
 
     # Left side: input/ground truth, then concise diagnostic information and probabilities.
-    source_grid = grid[0, 0].subgridspec(1, 2, wspace=.10)
+    source_grid = grid[0, 0].subgridspec(1, 2 if show_zoom_row else 1, wspace=.10)
     source_panels = [(image, "Input image", None)]
-    if reference_mask is not None:
-        source_panels.append((reference_mask, "Ground-truth mask", "gray"))
-    else:
-        source_panels.append((error_overlay, "Predicted lesion overlay", None))
+    if show_zoom_row:
+        source_panels.append((reference_mask if reference_mask is not None else error_overlay,
+                              "Ground-truth mask" if reference_mask is not None else "Predicted lesion overlay",
+                              "gray" if reference_mask is not None else None))
     for slot, (panel, title, cmap) in enumerate(source_panels):
         axis = fig.add_subplot(source_grid[0, slot])
         axis.imshow(panel, cmap=cmap)
         axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
         axis.axis("off")
 
-    details_axis = fig.add_subplot(grid[1, 0] if show_zoom_row else grid[0, 0])
+    details_axis = fig.add_subplot(grid[1, 0] if show_zoom_row else grid[0, 1])
     details_axis.axis("off")
     reference_label = class_names[gt_label].upper() if gt_label is not None else "NOT AVAILABLE"
     details_text = (
@@ -621,52 +630,69 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         .0, .98, details_text,
         ha="left",
         va="top",
-        fontsize=11,
+        fontsize=20,
         color="#17365d",
         linespacing=1.35,
         fontweight="semibold"
     )
 
-    chart_axis = fig.add_subplot(grid[2:, 0] if show_zoom_row else grid[1, 0])
+    chart_axis = fig.add_subplot(grid[2:, 0] if show_zoom_row else grid[1, 0:2])
     chart_axis.set_title("Class probabilities", fontsize=11, fontweight="semibold", color="#17365d", loc="left", pad=8)
-    order = malignant + benign
+    order = malignant + premalignant + benign
     values = [float(probabilities[index]) for index in order]
     labels = [class_names[index] for index in order]
-    colors = ["#b71c1c", "#d84343", "#ef6c5b", "#1565a8", "#2f80bd", "#57a0ce", "#79b8d8"]
+    colors = ["#b71c1c", "#d84343", "#e69f00", "#1565a8", "#2f80bd", "#57a0ce", "#79b8d8"]
     positions = np.arange(len(order))
-    chart_axis.axhspan(-.5, 2.5, color="#fff1f1", zorder=0)
+    chart_axis.axhspan(-.5, 1.5, color="#fff1f1", zorder=0)
+    chart_axis.axhspan(1.5, 2.5, color="#fff8e8", zorder=0)
     chart_axis.axhspan(2.5, 6.5, color="#edf6fc", zorder=0)
     bars = chart_axis.barh(positions, values, color=colors, height=.62)
     chart_axis.set_yticks(positions, labels=[])
     chart_axis.invert_yaxis()
-    chart_axis.set_xlim(-.72, 1.16)
+    chart_axis.set_xlim(-1.15, 1.16)
     chart_axis.set_xticks([0, .25, .5, .75, 1], labels=["0", "25", "50", "75", "100%"], fontsize=8)
-    chart_axis.grid(axis="x", color="#e8e8e8", linewidth=.7)
-    chart_axis.set_axisbelow(True)
+    # Draw gridlines only over the probability bars, not through the label area.
+    chart_axis.vlines([0, .25, .5, .75, 1], -.5, len(order) - .5,
+                      colors="#e8e8e8", linewidth=.7, zorder=.5)
     chart_axis.tick_params(axis="y", length=0)
     for spine in chart_axis.spines.values():
         spine.set_visible(False)
     for position, bar, index, value, label in zip(positions, bars, order, values, labels):
-        chart_axis.text(-.03, position, label, ha="right", va="center", fontsize=9)
+        label_size = 6.3 if index == 3 else 9
+        chart_axis.text(-.03, position, label, ha="right", va="center", fontsize=label_size)
         if index == predicted_class:
             bar.set_edgecolor("#111")
             bar.set_linewidth(1.8)
         chart_axis.text(min(value + .018, 1.07), bar.get_y() + bar.get_height() / 2,
                         f"{value:.1%}", va="center", fontsize=8.5)
-    chart_axis.text(.98, .94, "MALIGNANT", transform=chart_axis.transAxes, ha="right", va="top",
+    chart_axis.text(.02, .94, "MALIGNANT", transform=chart_axis.transAxes, ha="left", va="top",
                     fontsize=7.5, fontweight="bold", color="#a52222")
-    chart_axis.text(.98, .49, "BENIGN", transform=chart_axis.transAxes, ha="right", va="top",
+    chart_axis.text(.02, .70, "PREMALIGNANT", transform=chart_axis.transAxes, ha="left", va="top",
+                    fontsize=7.5, fontweight="bold", color="#a66a00")
+    chart_axis.text(.02, .55, "BENIGN", transform=chart_axis.transAxes, ha="left", va="top",
                     fontsize=7.5, fontweight="bold", color="#1565a8")
 
     # Right side: segmentation agreement, followed by original/zoomed explanations.
-    top_panels = [(predicted_mask, "Predicted segmentation mask", "gray"), (error_overlay, error_title, None)]
-    top_columns = (1, 2) if show_zoom_row else (1, 2)
+    if show_zoom_row:
+        top_panels = [(predicted_mask, "Predicted segmentation mask", "gray"),
+                      (error_overlay, error_title, None)]
+        top_columns = (1, 2)
+    else:
+        top_panels = [
+            (predicted_mask, "Predicted segmentation mask", "gray"),
+            (reference_mask if reference_mask is not None else error_overlay,
+             "Ground-truth mask" if reference_mask is not None else "Predicted lesion overlay",
+             "gray" if reference_mask is not None else None),
+            (error_overlay, error_title, None),
+        ]
+        top_columns = (2, 3, 4)
     for column, (panel, title, cmap) in zip(top_columns, top_panels):
         axis = fig.add_subplot(grid[0, column])
         axis.imshow(panel, cmap=cmap)
+        axis.set_box_aspect(1)
         axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
         axis.axis("off")
-        if reference_mask is not None and column == 2:
+        if reference_mask is not None and title == error_title:
             axis.text(.5, -.08, "Red: missed lesion   •   Green: excess prediction",
                       transform=axis.transAxes, ha="center", fontsize=7.5, color="#555")
 
@@ -675,17 +701,24 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
     zoom_title = "Zoomed lesion region" if has_lesion else "Full image (no predicted lesion)"
     explanation_panels = [
         (gradcam_overlay, "Grad-CAM overlay"),
-        (opticam_overlay, f"Opti-CAM overlay — iteration {opticam_steps}/{opticam_steps}"),
+        (opticam_overlay, f"Opti-CAM overlay — final optimization step ({opticam_steps}/{opticam_steps})"),
         (lime_overlay, "LIME overlay"),
+    ]
+    explanation_captions = [
+        "Red: stronger influence  •  Blue: weaker influence",
+        "Warm colors: higher mask values  •  Cool colors: lower mask values",
+        "Blue: supports prediction  •  Red: opposes prediction",
     ]
     opticam_artist = opticam_zoom_artist = opticam_axis = None
     if show_zoom_row:
-        for row, (panel, title) in enumerate(explanation_panels, start=1):
+        for row, ((panel, title), caption) in enumerate(zip(explanation_panels, explanation_captions), start=1):
             original_axis = fig.add_subplot(grid[row, 1])
             original_axis.imshow(panel)
             original_axis.set_box_aspect(1)
             original_axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
             original_axis.axis("off")
+            original_axis.text(.5, -.08, caption, transform=original_axis.transAxes,
+                               ha="center", va="top", fontsize=6.2, color="#555")
             if row == 2:
                 opticam_artist, opticam_axis = original_axis.images[0], original_axis
             zoom_axis = fig.add_subplot(grid[row, 2])
@@ -693,17 +726,21 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
             zoom_axis.set_box_aspect(1)
             zoom_axis.set_title(f"{title.split(' — ')[0]} — {zoom_title}", fontsize=10,
                                 fontweight="semibold", color="#17365d")
+            zoom_axis.text(.5, -.08, caption, transform=zoom_axis.transAxes,
+                           ha="center", va="top", fontsize=6.2, color="#555")
             if row == 2:
                 opticam_zoom_artist = zoom_artist
             zoom_axis.axis("off")
     else:
-        for column, (panel, title) in enumerate(explanation_panels, start=1):
+        for column, ((panel, title), caption) in enumerate(zip(explanation_panels, explanation_captions), start=2):
             axis = fig.add_subplot(grid[1, column])
             artist = axis.imshow(panel)
             axis.set_box_aspect(1)
             axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
             axis.axis("off")
-            if column == 2:
+            axis.text(.5, -.08, caption, transform=axis.transAxes, ha="center", va="top",
+                      fontsize=7.2, color="#555")
+            if title.startswith("Opti-CAM"):
                 opticam_artist, opticam_axis = artist, axis
 
     fig.text(.5, .016, "Explanation maps identify influential image regions; they do not establish clinical reasoning or a diagnosis.",
@@ -718,7 +755,7 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         for iteration, mask in opticam_frames:
             frame_overlay = overlay_heatmap(image, mask, alpha=.52)
             opticam_artist.set_data(frame_overlay)
-            opticam_axis.set_title(f"Opti-CAM overlay — iteration {iteration}/{opticam_steps}",
+            opticam_axis.set_title(f"Opti-CAM overlay — optimization step {iteration}/{opticam_steps}",
                                    fontsize=10, fontweight="semibold", color="#17365d")
             if opticam_zoom_artist is not None:
                 opticam_zoom_artist.set_data(frame_overlay[y0:y1, x0:x1])
@@ -750,8 +787,9 @@ def multitask_inference(model, image, image_path, model_name, gt_mask=None, gt_l
     seg_mask = torch.argmax(seg_out, dim=1)[0].detach().cpu()
 
     class_names = params_ISIC_2018["index_to_class_name_dict"]
-    # malignant / benign grouping
-    malignant_classes = [0, 2, 3]
+    # Clinical display grouping; the seven trained ISIC class indices are unchanged.
+    malignant_classes = [0, 2]
+    premalignant_classes = [3]
     benign_classes = [1, 4, 5, 6]
 
     # print prediction
@@ -766,17 +804,16 @@ def multitask_inference(model, image, image_path, model_name, gt_mask=None, gt_l
 
     print("\nBreakdown of Probabilities")
 
-    print("\nMalignant")
-    for idx in sorted_indices:
-        idx = idx.item()
-        if idx in malignant_classes:
-            print(f"{idx+1}. {class_names[idx]} — {probs[idx].item()*100:.2f}%")
-
-    print("\nBenign")
-    for idx in sorted_indices:
-        idx = idx.item()
-        if idx in benign_classes:
-            print(f"{idx+1}. {class_names[idx]} — {probs[idx].item()*100:.2f}%")
+    for category, class_indices in (
+        ("Malignant", malignant_classes),
+        ("Premalignant", premalignant_classes),
+        ("Benign", benign_classes),
+    ):
+        print(f"\n{category}")
+        for idx in sorted_indices:
+            idx = idx.item()
+            if idx in class_indices:
+                print(f"{idx+1}. {class_names[idx]} — {probs[idx].item()*100:.2f}%")
 
     img_np = tensor_to_image(image)
     display_name = output_tag or model_name
