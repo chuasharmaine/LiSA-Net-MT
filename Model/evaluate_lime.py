@@ -54,6 +54,14 @@ def parse_args():
         "--lime_samples", type=int, default=1000,
         help="number of perturbed samples used by LIME (default: 1000)",
     )
+    parser.add_argument(
+        "--max_images", type=int, default=0,
+        help="number of randomly selected masked images to evaluate; 0 evaluates every available image",
+    )
+    parser.add_argument(
+        "--save_every", type=int, default=10,
+        help="save partial CSV results after this many evaluated images (default: 10)",
+    )
     return parser.parse_args()
 
 
@@ -90,6 +98,8 @@ def main():
         raise RuntimeError("Only ISIC-2018 is configured for this evaluator.")
     if not 0 < args.top_percent <= 100:
         raise ValueError("--top_percent must be greater than 0 and at most 100")
+    if args.max_images < 0 or args.save_every < 1:
+        raise ValueError("--max_images must be non-negative and --save_every must be at least 1")
 
     params = params_ISIC_2018.copy()
     params.update({
@@ -118,6 +128,10 @@ def main():
     paths = image_files(args.images_dir)
     if not paths:
         raise RuntimeError(f"No image files found in: {args.images_dir}")
+    if args.max_images and args.max_images < len(paths):
+        generator = np.random.default_rng(params["seed"])
+        selected_indices = generator.choice(len(paths), size=args.max_images, replace=False)
+        paths = [paths[index] for index in sorted(selected_indices)]
 
     lime = LIME(
         model,
@@ -128,6 +142,22 @@ def main():
     )
     rows = []
     skipped = 0
+    tag = args.output_tag or args.model
+    output_dir = os.path.join("inference_outputs", "explainability_evaluation", tag)
+    os.makedirs(output_dir, exist_ok=True)
+    per_image_path = os.path.join(output_dir, "lime_per_image_metrics.csv")
+    summary_path = os.path.join(output_dir, "lime_summary_metrics.csv")
+
+    def save_results():
+        """Persist completed rows so an interrupted overnight run keeps its progress."""
+        if not rows:
+            return
+        results = pd.DataFrame(rows)
+        results.to_csv(per_image_path, index=False)
+        results[["localization_dsc", "pointing_game", "local_surrogate_r2"]].agg(
+            ["mean", "std", "count"]
+        ).round(4).to_csv(summary_path)
+
     for number, image_path in enumerate(paths, start=1):
         gt_mask = find_ground_truth_mask(image_path, params)
         if gt_mask is None:
@@ -151,24 +181,21 @@ def main():
             "localization_dsc": metrics["localization_dsc"],
             "pointing_game": metrics["pointing_game"],
             "local_surrogate_r2": lime.local_score,
+            "lime_samples": args.lime_samples,
             "reference": "ground_truth_mask",
         })
         print(f"[{number}/{len(paths)}] {image_stem}")
+        if len(rows) % args.save_every == 0:
+            save_results()
 
     if not rows:
         raise RuntimeError("No matching ground-truth masks were found. Localization metrics require masks.")
 
-    tag = args.output_tag or args.model
-    output_dir = os.path.join("inference_outputs", "explainability_evaluation", tag)
-    os.makedirs(output_dir, exist_ok=True)
+    save_results()
     results = pd.DataFrame(rows)
-    per_image_path = os.path.join(output_dir, "lime_per_image_metrics.csv")
-    results.to_csv(per_image_path, index=False)
     summary = results[["localization_dsc", "pointing_game", "local_surrogate_r2"]].agg(
         ["mean", "std", "count"]
     ).round(4)
-    summary_path = os.path.join(output_dir, "lime_summary_metrics.csv")
-    summary.to_csv(summary_path)
 
     print(f"\nImages evaluated: {len(results)} | skipped without masks: {skipped}")
     print("\nLIME localization summary")
