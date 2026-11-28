@@ -11,6 +11,7 @@ from glob import glob
 import torch
 import torch.nn as nn
 import matplotlib.pyplot as plt
+from matplotlib.patches import FancyBboxPatch
 import numpy as np
 import torch.nn.functional as F
 import pandas as pd
@@ -430,7 +431,7 @@ def classification_inference(model, image, image_path, gt_label=None):
         f"{img_name} | "
         f"GT: {gt_label if gt_label is not None else 'N/A'} | "
         f"PRED: {pred_class} | "
-        f"CONF: {probs[pred_class].item()*100:.2f}%\n"
+        f"SOFTMAX_PROBABILITY: {probs[pred_class].item()*100:.2f}%\n"
     )
     with open(log_path, "a") as f:
         f.write(log_line)
@@ -452,11 +453,12 @@ def save_prediction_panel(image, mask, probabilities, image_path, display_name, 
         ax.set_title(title, fontsize=13)
         ax.axis("off")
     fig.suptitle(f"{display_name} · Skin lesion analysis", fontsize=16, fontweight="bold")
-    caption = f"Model prediction: {class_names[predicted]}   |   Model score: {float(probabilities[predicted]):.1%}"
+    caption = (f"Model prediction: {class_names[predicted]}   |   "
+               f"Softmax probability: {float(probabilities[predicted]):.1%}")
     if gt_label is not None:
         caption += f"\nReference label: {class_names[gt_label]}"
     fig.text(.5, .1, caption, ha="center", fontsize=12)
-    fig.text(.5, .035, "Research model output · Prediction unverified; model score is not a clinical certainty", ha="center", fontsize=10, color="#555555")
+    fig.text(.5, .035, "Research model output · Prediction unverified; softmax probability is not clinical certainty", ha="center", fontsize=10, color="#555555")
     fig.tight_layout(rect=(0, .16, 1, .93))
     destination = os.path.join("inference_outputs", "prediction_panels")
     os.makedirs(destination, exist_ok=True)
@@ -590,75 +592,91 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         error_overlay[predicted_mask] = .55 * error_overlay[predicted_mask] + .45 * np.array([0.10, .45, .85])
         error_title = "Predicted lesion overlay"
 
+    navy = "#153B63"
+    cyan = "#1B8CCB"
+    muted = "#64748B"
+    panel_fill = "#F6FAFE"
+    panel_edge = "#D8E6F1"
+
     fig = plt.figure(figsize=(18, 15 if show_zoom_row else 10), facecolor="white")
     if show_zoom_row:
-        grid = gridspec.GridSpec(4, 3, figure=fig, width_ratios=[1.55, 1, 1],
-                                 height_ratios=[1, 1, 1, 1], left=.035, right=.975,
-                                 top=.90, bottom=.055, wspace=.10, hspace=.16)
+        # Keep the standard report layout, then add only one extra row for
+        # enlarged explanation maps.  This makes the zoom useful without
+        # rearranging the segmentation and prediction panels.
+        grid = gridspec.GridSpec(3, 5, figure=fig, width_ratios=[1, 1.08, 1, 1, 1],
+                                 height_ratios=[1, 1.15, 1.05], left=.035, right=.975,
+                                 top=.90, bottom=.055, wspace=.10, hspace=.26)
     else:
-        grid = gridspec.GridSpec(2, 5, figure=fig, width_ratios=[1, 1.08, 1, 1, 1.08],
+        grid = gridspec.GridSpec(2, 5, figure=fig, width_ratios=[1, 1.08, 1, 1, 1],
                                  height_ratios=[1, 1.15], left=.035, right=.975,
                                  top=.86, bottom=.075, wspace=.10, hspace=.22)
-    fig.suptitle(display_name, fontsize=20, fontweight="bold", color="#17365d", y=.990)
-    fig.text(.5, .945, f"Image {image_stem}", ha="center", fontsize=9.5, color="#666")
+    fig.suptitle(display_name, fontsize=20, fontweight="bold", color=navy, y=.990)
+    fig.text(.5, .947, f"Image {image_stem}",
+             ha="center", fontsize=9.5, color=muted)
 
-    # Left side: input/ground truth, then concise diagnostic information and probabilities.
-    source_grid = grid[0, 0].subgridspec(1, 2 if show_zoom_row else 1, wspace=.10)
+    # Left side: input, then concise diagnostic information and probabilities.
+    source_grid = grid[0, 0].subgridspec(1, 1)
     source_panels = [(image, "Input image", None)]
-    if show_zoom_row:
-        source_panels.append((reference_mask if reference_mask is not None else error_overlay,
-                              "Ground-truth mask" if reference_mask is not None else "Predicted lesion overlay",
-                              "gray" if reference_mask is not None else None))
     for slot, (panel, title, cmap) in enumerate(source_panels):
         axis = fig.add_subplot(source_grid[0, slot])
         axis.imshow(panel, cmap=cmap)
-        axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
+        axis.set_title(title, fontsize=10, fontweight="semibold", color=navy, pad=9)
         axis.axis("off")
 
-    details_axis = fig.add_subplot(grid[1, 0] if show_zoom_row else grid[0, 1])
+    details_axis = fig.add_subplot(grid[0, 1])
     details_axis.axis("off")
+    details_axis.set_xlim(0, 1)
+    details_axis.set_ylim(0, 1)
+    details_axis.add_patch(FancyBboxPatch(
+        (.00, .04), 1.0, .90,
+        boxstyle="round,pad=0.025,rounding_size=0.035",
+        transform=details_axis.transAxes, facecolor=panel_fill,
+        edgecolor=panel_edge, linewidth=1.0, zorder=-1,
+    ))
     reference_label = class_names[gt_label].upper() if gt_label is not None else "NOT AVAILABLE"
-    details_text = (
-        "Predicted class:\n"
-        f"{class_names[predicted_class].upper()} ({predicted_category})\n"
-        f"{probabilities[predicted_class] * 100:.2f}%\n\n"
-        "Ground-truth label:\n"
-        f"{reference_label}"
-    )
+    details_axis.text(.07, .86, "PREDICTED CLASS", transform=details_axis.transAxes, ha="left", va="top",
+                      fontsize=8.5, fontweight="bold", color=cyan)
+    details_axis.text(.07, .70, class_names[predicted_class], transform=details_axis.transAxes, ha="left", va="top",
+                      fontsize=13.5, fontweight="bold", color=navy)
+    details_axis.text(.07, .57,
+                      f"{predicted_category.title()}\nSoftmax probability: {probabilities[predicted_class] * 100:.2f}%",
+                      transform=details_axis.transAxes, ha="left", va="top", fontsize=10.5,
+                      fontweight="semibold", color=navy)
+    details_axis.plot([.07, .93], [.45, .45], transform=details_axis.transAxes,
+                      color=panel_edge, linewidth=1.0)
+    details_axis.text(.07, .35, "REFERENCE LABEL", transform=details_axis.transAxes, ha="left", va="top",
+                      fontsize=8.5, fontweight="bold", color=cyan)
+    details_axis.text(.07, .20, reference_label.replace("_", " ").title(), transform=details_axis.transAxes, ha="left", va="top",
+                      fontsize=11.5, fontweight="semibold", color=navy)
 
-    details_axis.text(
-        .0, .98, details_text,
-        ha="left",
-        va="top",
-        fontsize=20,
-        color="#17365d",
-        linespacing=1.35,
-        fontweight="semibold"
-    )
-
-    chart_axis = fig.add_subplot(grid[2:, 0] if show_zoom_row else grid[1, 0:2])
-    chart_axis.set_title("Class probabilities", fontsize=11, fontweight="semibold", color="#17365d", loc="left", pad=8)
+    chart_axis = fig.add_subplot(grid[1, 0:2])
+    chart_axis.set_title("Class probabilities", fontsize=11, fontweight="semibold", color=navy, loc="left", pad=10)
     order = malignant + premalignant + benign
     values = [float(probabilities[index]) for index in order]
-    labels = [class_names[index] for index in order]
+    compact_labels = {
+        0: "Melanoma", 1: "Melanocytic Nevus", 2: "Basal Cell Carcinoma",
+        3: "AKIEC", 4: "Benign Keratosis", 5: "Dermatofibroma", 6: "Vascular Lesion",
+    }
+    labels = [compact_labels[index] for index in order]
     colors = ["#b71c1c", "#d84343", "#e69f00", "#1565a8", "#2f80bd", "#57a0ce", "#79b8d8"]
     positions = np.arange(len(order))
-    chart_axis.axhspan(-.5, 1.5, color="#fff1f1", zorder=0)
-    chart_axis.axhspan(1.5, 2.5, color="#fff8e8", zorder=0)
-    chart_axis.axhspan(2.5, 6.5, color="#edf6fc", zorder=0)
+    chart_axis.set_facecolor("white")
+    chart_axis.axhspan(-.5, 1.5, color="#FFF6F6", zorder=0)
+    chart_axis.axhspan(1.5, 2.5, color="#FFF9EC", zorder=0)
+    chart_axis.axhspan(2.5, 6.5, color="#F1F8FD", zorder=0)
     bars = chart_axis.barh(positions, values, color=colors, height=.62)
     chart_axis.set_yticks(positions, labels=[])
     chart_axis.invert_yaxis()
-    chart_axis.set_xlim(-1.15, 1.16)
+    chart_axis.set_xlim(-.98, 1.14)
     chart_axis.set_xticks([0, .25, .5, .75, 1], labels=["0", "25", "50", "75", "100%"], fontsize=8)
     # Draw gridlines only over the probability bars, not through the label area.
     chart_axis.vlines([0, .25, .5, .75, 1], -.5, len(order) - .5,
-                      colors="#e8e8e8", linewidth=.7, zorder=.5)
+                      colors="#DCE7EF", linewidth=.7, zorder=.5)
     chart_axis.tick_params(axis="y", length=0)
     for spine in chart_axis.spines.values():
         spine.set_visible(False)
     for position, bar, index, value, label in zip(positions, bars, order, values, labels):
-        label_size = 6.3 if index == 3 else 9
+        label_size = 8.0 if index == 3 else 9
         chart_axis.text(-.03, position, label, ha="right", va="center", fontsize=label_size)
         if index == predicted_class:
             bar.set_edgecolor("#111")
@@ -666,42 +684,41 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         chart_axis.text(min(value + .018, 1.07), bar.get_y() + bar.get_height() / 2,
                         f"{value:.1%}", va="center", fontsize=8.5)
     chart_axis.text(.02, .94, "MALIGNANT", transform=chart_axis.transAxes, ha="left", va="top",
-                    fontsize=7.5, fontweight="bold", color="#a52222")
-    chart_axis.text(.02, .70, "PREMALIGNANT", transform=chart_axis.transAxes, ha="left", va="top",
-                    fontsize=7.5, fontweight="bold", color="#a66a00")
+                    fontsize=7.5, fontweight="bold", color="#B52A2A")
+    chart_axis.text(.02, .68, "PREMALIGNANT", transform=chart_axis.transAxes, ha="left", va="top",
+                    fontsize=7.5, fontweight="bold", color="#A66A00")
     chart_axis.text(.02, .55, "BENIGN", transform=chart_axis.transAxes, ha="left", va="top",
-                    fontsize=7.5, fontweight="bold", color="#1565a8")
-
-    # Right side: segmentation agreement, followed by original/zoomed explanations.
-    if show_zoom_row:
-        top_panels = [(predicted_mask, "Predicted segmentation mask", "gray"),
-                      (error_overlay, error_title, None)]
-        top_columns = (1, 2)
-    else:
-        top_panels = [
-            (predicted_mask, "Predicted segmentation mask", "gray"),
-            (reference_mask if reference_mask is not None else error_overlay,
-             "Ground-truth mask" if reference_mask is not None else "Predicted lesion overlay",
-             "gray" if reference_mask is not None else None),
-            (error_overlay, error_title, None),
-        ]
-        top_columns = (2, 3, 4)
-    for column, (panel, title, cmap) in zip(top_columns, top_panels):
-        axis = fig.add_subplot(grid[0, column])
-        axis.imshow(panel, cmap=cmap)
-        axis.set_box_aspect(1)
-        axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
-        axis.axis("off")
-        if reference_mask is not None and title == error_title:
-            axis.text(.5, -.08, "Red: missed lesion   •   Green: excess prediction",
-                      transform=axis.transAxes, ha="center", fontsize=7.5, color="#555")
+                    fontsize=7.5, fontweight="bold", color="#1565A8")
 
     from lib.explainability.display import lesion_crop
     (x0, y0, x1, y1), has_lesion = lesion_crop(predicted_mask)
     zoom_title = "Zoomed lesion region" if has_lesion else "Full image (no predicted lesion)"
+
+    # Right side: segmentation agreement, followed by explanation maps.
+    top_panels = [
+        (predicted_mask, "Predicted segmentation mask", "gray"),
+        (error_overlay, error_title, None),
+        (reference_mask if reference_mask is not None else error_overlay,
+         "Ground-truth mask" if reference_mask is not None else "Predicted lesion overlay",
+         "gray" if reference_mask is not None else None),
+    ]
+    top_columns = (2, 3, 4)
+    for column, (panel, title, cmap) in zip(top_columns, top_panels):
+        axis = fig.add_subplot(grid[0, column])
+        axis.imshow(panel, cmap=cmap)
+        axis.set_box_aspect(1)
+        axis.set_title(title, fontsize=10, fontweight="semibold", color=navy, pad=9)
+        axis.axis("off")
+        if reference_mask is not None and title.startswith(error_title):
+            axis.text(.5, -.045, "Red: missed lesion   •   Green: excess prediction",
+                      transform=axis.transAxes, ha="center", fontsize=7.5, color="#555")
+        elif reference_mask is not None and title == "Ground-truth mask":
+            axis.text(.5, -.045, "For evaluation purposes only",
+                      transform=axis.transAxes, ha="center", fontsize=7.5, color="#555")
+
     explanation_panels = [
         (gradcam_overlay, "Grad-CAM overlay"),
-        (opticam_overlay, f"Opti-CAM overlay — final optimization step ({opticam_steps}/{opticam_steps})"),
+        (opticam_overlay, "Opti-CAM overlay"),
         (lime_overlay, "LIME overlay"),
     ]
     explanation_captions = [
@@ -710,42 +727,37 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         "Blue: supports prediction  •  Red: opposes prediction",
     ]
     opticam_artist = opticam_zoom_artist = opticam_axis = None
+    # Original explanation maps always stay in the second row.
+    for column, ((panel, title), caption) in enumerate(zip(explanation_panels, explanation_captions), start=2):
+        axis = fig.add_subplot(grid[1, column])
+        artist = axis.imshow(panel)
+        axis.set_box_aspect(1)
+        axis.set_title(title, fontsize=10, fontweight="semibold", color=navy, pad=9)
+        axis.axis("off")
+        axis.text(.5, -.045, caption, transform=axis.transAxes, ha="center", va="top",
+                  fontsize=7.2, color="#555")
+        if title.startswith("Opti-CAM"):
+            opticam_artist, opticam_axis = artist, axis
+
     if show_zoom_row:
-        for row, ((panel, title), caption) in enumerate(zip(explanation_panels, explanation_captions), start=1):
-            original_axis = fig.add_subplot(grid[row, 1])
-            original_axis.imshow(panel)
-            original_axis.set_box_aspect(1)
-            original_axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
-            original_axis.axis("off")
-            original_axis.text(.5, -.08, caption, transform=original_axis.transAxes,
-                               ha="center", va="top", fontsize=6.2, color="#555")
-            if row == 2:
-                opticam_artist, opticam_axis = original_axis.images[0], original_axis
-            zoom_axis = fig.add_subplot(grid[row, 2])
-            zoom_artist = zoom_axis.imshow(panel[y0:y1, x0:x1])
-            zoom_axis.set_box_aspect(1)
-            zoom_axis.set_title(f"{title.split(' — ')[0]} — {zoom_title}", fontsize=10,
-                                fontweight="semibold", color="#17365d")
-            zoom_axis.text(.5, -.08, caption, transform=zoom_axis.transAxes,
-                           ha="center", va="top", fontsize=6.2, color="#555")
-            if row == 2:
-                opticam_zoom_artist = zoom_artist
-            zoom_axis.axis("off")
-    else:
+        # Zooming is a display-only aid: the maps are still computed on the
+        # original full image, then the lesion region is enlarged below.
         for column, ((panel, title), caption) in enumerate(zip(explanation_panels, explanation_captions), start=2):
-            axis = fig.add_subplot(grid[1, column])
-            artist = axis.imshow(panel)
-            axis.set_box_aspect(1)
-            axis.set_title(title, fontsize=10, fontweight="semibold", color="#17365d")
-            axis.axis("off")
-            axis.text(.5, -.08, caption, transform=axis.transAxes, ha="center", va="top",
-                      fontsize=7.2, color="#555")
+            zoom_axis = fig.add_subplot(grid[2, column])
+            zoom_artist = zoom_axis.imshow(panel[y0:y1, x0:x1] if has_lesion else panel)
+            zoom_axis.set_box_aspect(1)
+            zoom_axis.set_title(f"{title} — {zoom_title}", fontsize=10,
+                                fontweight="semibold", color=navy, pad=9)
+            zoom_axis.axis("off")
+            zoom_axis.text(.5, -.045, caption, transform=zoom_axis.transAxes,
+                           ha="center", va="top", fontsize=7.2, color="#555")
             if title.startswith("Opti-CAM"):
-                opticam_artist, opticam_axis = artist, axis
+                opticam_zoom_artist = zoom_artist
 
     fig.text(.5, .016, "Explanation maps identify influential image regions; they do not establish clinical reasoning or a diagnosis.",
              ha="center", fontsize=7.5, color="#555")
-    output_dir = os.path.join("inference_outputs", "clinical_reports", output_tag or display_name)
+    layout_name = "zoomed" if show_zoom_row else "standard"
+    output_dir = os.path.join("inference_outputs", "clinical_reports", output_tag or display_name, layout_name)
     os.makedirs(output_dir, exist_ok=True)
     output_path = os.path.join(output_dir, f"{image_stem}_clinical_report.png")
     fig.savefig(output_path, dpi=250, facecolor="white")
@@ -755,8 +767,10 @@ def save_clinical_report(image, predicted_mask, probabilities, image_path, displ
         for iteration, mask in opticam_frames:
             frame_overlay = overlay_heatmap(image, mask, alpha=.52)
             opticam_artist.set_data(frame_overlay)
-            opticam_axis.set_title(f"Opti-CAM overlay — optimization step {iteration}/{opticam_steps}",
-                                   fontsize=10, fontweight="semibold", color="#17365d")
+            opticam_axis.set_title(
+                f"Opti-CAM overlay\nOptimization: step {iteration} of {opticam_steps}",
+                fontsize=10, fontweight="semibold", color=navy,
+            )
             if opticam_zoom_artist is not None:
                 opticam_zoom_artist.set_data(frame_overlay[y0:y1, x0:x1])
             fig.canvas.draw()
@@ -858,7 +872,7 @@ def multitask_inference(model, image, image_path, model_name, gt_mask=None, gt_l
         with open(csv_path, "a", newline="") as file:
             writer = csv.writer(file)
             if write_header:
-                writer.writerow(["image", "predicted_class", "confidence", "ground_truth_class", *class_names.values()])
+                writer.writerow(["image", "predicted_class", "softmax_probability", "ground_truth_class", *class_names.values()])
             writer.writerow([
                 image_stem,
                 class_names[pred_class],

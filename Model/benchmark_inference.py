@@ -103,12 +103,13 @@ def main():
         synchronize(device)
 
         batch_times = []
-        for _ in range(args.repeats):
+        for run_index in range(1, args.repeats + 1):
             synchronize(device)
             start = time.perf_counter()
             model(image)
             synchronize(device)
             batch_times.append(time.perf_counter() - start)
+            print(f"Timed run [{run_index}/{args.repeats}]", flush=True)
 
     mean_batch_seconds = statistics.mean(batch_times)
     median_batch_seconds = statistics.median(batch_times)
