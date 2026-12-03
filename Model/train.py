@@ -130,6 +130,7 @@ def parse_args():
     parser.add_argument("--cv_folds", type=int, default=0, help="number of stratified development folds; use 5 for the thesis experiment")
     parser.add_argument("--cv_fold", type=int, default=None, help="one-based fold to train (1 through cv_folds)")
     parser.add_argument("--class_weighting", choices=["none", "sqrt_inverse"], default="none", help="fold-specific tempered inverse-frequency classification weights")
+    parser.add_argument("--minority_augmentation", action="store_true", help="add geometric training-only views of minority classes (experimental)")
     parser.add_argument("--cls_head_variant", type=str, default="baseline", choices=["baseline", "larger_mlp", "avgmax", "multiscale", "multiscale_larger", "projected_fusion", "projected_fusion_se", "lesion_fusion"], help="LiSANetMT classification-head experiment")
     parser.add_argument("--seg_guided_cls", action="store_true", help="enable segmentation-guided classification (multitask LiSANetMT only)")
     # using different learning rates for parts of LiSANetMT
@@ -158,6 +159,8 @@ def main():
         raise ValueError("--cv_fold requires --cv_folds")
     if args.class_weighting != "none" and not args.cv_folds:
         raise ValueError("--class_weighting is only enabled for the fold-specific CV experiment")
+    if args.minority_augmentation and (args.task != "multitask" or not args.cv_folds):
+        raise ValueError("--minority_augmentation requires multi-task cross-validation")
 
     params = params_ISIC_2018
 
@@ -171,6 +174,7 @@ def main():
     params["cv_folds"] = args.cv_folds
     params["cv_fold"] = args.cv_fold - 1 if args.cv_fold is not None else None
     params["class_weighting"] = args.class_weighting
+    params["minority_augmentation"] = args.minority_augmentation
     params["use_class_weight"] = args.class_weighting != "none"
     if args.pretrain_weight is not None:
         params["pretrain"] = args.pretrain_weight

@@ -81,6 +81,8 @@ class ISIC2018Trainer:
                     )
                 if opt.get("class_weighting") != "none":
                     experiment_name += "_" + opt["class_weighting"]
+                if opt.get("minority_augmentation", False):
+                    experiment_name += "_minorityaug"
                 self.execute_dir = os.path.join(
                     opt["run_dir"], utils.datestr() + "_" + experiment_name + "_" + opt["dataset_name"]
                 )
@@ -621,6 +623,7 @@ class ISIC2018Trainer:
                 "cv_folds": self.opt.get("cv_folds", 0),
                 "cv_fold": self.opt.get("cv_fold"),
                 "class_weighting": self.opt.get("class_weighting", "none"),
+                "minority_augmentation": self.opt.get("minority_augmentation", False),
                 "class_weight": self.opt.get("class_weight"),
                 "dimension": self.opt.get("dimension"),
                 "scaling_version": self.opt.get("scaling_version"),

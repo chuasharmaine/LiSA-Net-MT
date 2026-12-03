@@ -86,6 +86,29 @@ class ISIC2018Dataset(Dataset):
 
             self.image_names = [n for n in self.image_names if n in self.cls_labels_dict]
 
+        # Original images remain once. Extra entries are geometric views drawn only
+        # from this training fold, so no augmented sibling can enter validation/test.
+        self.geometric_views = [0] * len(self.image_names)
+        if self.opt.get("minority_augmentation", False) and self.mode == "train":
+            if not self.classification or self.opt.get("oversample", False):
+                raise ValueError("Minority augmentation requires labels and cannot be combined with oversampling")
+            class_images = defaultdict(list)
+            for name in self.image_names:
+                class_images[int(np.argmax(self.cls_labels_dict[name]))].append(name)
+            if len(class_images) != self.opt["cls_classes"]:
+                raise ValueError("Every class must be present in the training fold")
+            majority_count = max(map(len, class_images.values()))
+            # Cap each source at eight total views to avoid excessive repetition.
+            for label in sorted(class_images):
+                names = class_images[label]
+                target = min(majority_count, 8 * len(names))
+                for extra_index in range(target - len(names)):
+                    self.image_names.append(names[extra_index % len(names)])
+                    self.geometric_views.append(1 + (extra_index // len(names)) % 7)
+            print("Minority augmentation train counts:",
+                  [sum(int(np.argmax(self.cls_labels_dict[n])) == c for n in self.image_names)
+                   for c in range(self.opt["cls_classes"])])
+
         # duplicating minority-class samples
         #  - to increase its representation in the training set
         #  - a limit of not exceeding 2x its original count is applied to avoid excessive duplication
@@ -108,6 +131,7 @@ class ISIC2018Dataset(Dataset):
                     balanced_names.extend(extra)
                 
             self.image_names = balanced_names
+            self.geometric_views = [0] * len(self.image_names)
 
         # transforms
         self.transforms_dict = {
@@ -151,6 +175,20 @@ class ISIC2018Dataset(Dataset):
             if mask is None:
                 raise RuntimeError(f"Missing mask: {mask_path}")
             mask[mask == 255] = 1 
+
+        view = self.geometric_views[index]
+        if view:
+            turns = view % 4
+            image = np.rot90(image, turns)
+            if mask is not None:
+                mask = np.rot90(mask, turns)
+            if view >= 4:
+                image = np.fliplr(image)
+                if mask is not None:
+                    mask = np.fliplr(mask)
+            image = np.ascontiguousarray(image)
+            if mask is not None:
+                mask = np.ascontiguousarray(mask)
         
         # apply transforms
         if self.segmentation and self.classification:
