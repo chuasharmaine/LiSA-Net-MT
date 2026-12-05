@@ -108,6 +108,7 @@ def parse_args():
     parser.add_argument("--seg_guided_cls", action="store_true", help="enable only for a checkpoint trained with segmentation-guided classification")
     parser.add_argument("--cv_folds", type=int, default=0, help="number of folds used to train a CV checkpoint")
     parser.add_argument("--cv_fold", type=int, default=None, help="one-based validation fold for this checkpoint")
+    parser.add_argument("--three_group_report", action="store_true", help="write a separate malignant/premalignant/benign report from the seven-class checkpoint")
     args = parser.parse_args()
 
     # validate cross-validation arguments
@@ -178,6 +179,7 @@ def main():
     params["seg_guided_cls"] = args.seg_guided_cls
     params["cv_folds"] = args.cv_folds
     params["cv_fold"] = args.cv_fold - 1 if args.cv_fold is not None else None
+    params["three_group_report"] = args.three_group_report
 
     # launch initialization
     os.environ["CUDA_VISIBLE_DEVICES"] = params["CUDA_VISIBLE_DEVICES"]

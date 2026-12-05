@@ -10,6 +10,7 @@ import os
 import csv
 import cv2
 import numpy as np
+from sklearn.metrics import roc_auc_score
 from PIL import Image
 from tqdm import tqdm
 
@@ -161,7 +162,80 @@ class ISIC2018Tester:
             F1_MACRO = self.metrics["F1_MACRO"].compute()
             
             print("valid_ACC_cls:{:.6f}  valid_AUC_ROC:{:.6f}  valid_F1_MACRO:{:.6f}".format(ACC_cls, AUC_ROC, F1_MACRO))
-            self.write_classification_report()
+            if self.opt.get("three_group_report", False):
+                self.write_three_group_report()
+            else:
+                self.write_classification_report()
+
+    def write_three_group_report(self):
+        """Evaluate grouped predictions without changing the seven-class checkpoint."""
+        class_names = [self.opt["index_to_class_dict"][i] for i in range(self.opt["cls_classes"])]
+        groups = {
+            "Malignant": ("MEL", "BCC"),
+            "Premalignant": ("AKIEC",),
+            "Benign": ("NV", "BKL", "DF", "VASC"),
+        }
+        if set(class_names) != {name for members in groups.values() for name in members}:
+            raise ValueError("Three-group report requires the seven ISIC classes")
+
+        probabilities = np.asarray(self.classification_probabilities, dtype=np.float64)
+        targets = np.asarray(self.classification_targets, dtype=np.int64)
+        group_names = list(groups)
+        grouped_probabilities = np.column_stack([
+            probabilities[:, [class_names.index(name) for name in groups[group]]].sum(axis=1)
+            for group in group_names
+        ])
+        class_to_group = {
+            class_names.index(name): group_index
+            for group_index, group in enumerate(group_names)
+            for name in groups[group]
+        }
+        grouped_targets = np.asarray([class_to_group[int(target)] for target in targets])
+        grouped_predictions = np.argmax(grouped_probabilities, axis=1)
+        confusion = np.zeros((3, 3), dtype=np.int64)
+        np.add.at(confusion, (grouped_targets, grouped_predictions), 1)
+
+        rows = []
+        for index, name in enumerate(group_names):
+            tp = int(confusion[index, index])
+            support = int(confusion[index].sum())
+            predicted = int(confusion[:, index].sum())
+            precision = tp / predicted if predicted else 0.0
+            recall = tp / support if support else 0.0
+            f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+            rows.append([name, support, predicted, precision, recall, f1])
+
+        accuracy = float(np.trace(confusion) / len(targets))
+        macro_f1 = float(np.mean([row[5] for row in rows]))
+        # Match the original report's macro one-vs-rest AUC convention.
+        auc = float(roc_auc_score(
+            np.eye(3, dtype=np.int64)[grouped_targets], grouped_probabilities,
+            average="macro", multi_class="ovr"
+        ))
+        print("THREE-GROUP (post-hoc, no retraining): "
+              f"ACC={accuracy:.6f} AUC_ROC={auc:.6f} F1_MACRO={macro_f1:.6f}")
+        for name, support, _, precision, recall, f1 in rows:
+            print(f"{name}: support={support} precision={precision:.6f} "
+                  f"recall={recall:.6f} f1={f1:.6f}")
+
+        stem = os.path.splitext(self.opt["pretrain"])[0]
+        summary_path = stem + "_three_group_summary.csv"
+        report_path = stem + "_three_group_per_class.csv"
+        confusion_path = stem + "_three_group_confusion_matrix.csv"
+        with open(summary_path, "w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["grouping", "accuracy", "auc_roc_macro_ovr", "macro_f1", "samples"])
+            writer.writerow(["MEL+BCC / AKIEC / NV+BKL+DF+VASC", accuracy, auc, macro_f1, len(targets)])
+        with open(report_path, "w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["group", "support", "predicted", "precision", "recall", "f1"])
+            writer.writerows(rows)
+        with open(confusion_path, "w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["actual / predicted"] + group_names)
+            for index, name in enumerate(group_names):
+                writer.writerow([name] + confusion[index].tolist())
+        print(f"Saved three-group reports: {summary_path}, {report_path}, {confusion_path}")
 
     # write per-class classification report and confusion matrix to CSV files 
     # for each class: support, predicted, precision, recall, F1 score
@@ -229,6 +303,8 @@ class ISIC2018Tester:
             self.statistics_dict["cls_count"] += cur_batch_size
             self.classification_predictions.extend(torch.argmax(output, dim=1).tolist())
             self.classification_targets.extend(target.tolist())
+            if self.opt.get("three_group_report", False):
+                self.classification_probabilities.extend(torch.softmax(output, dim=1).tolist())
         for i, class_name in self.opt["index_to_class_dict"].items():
             if i >= num_classes:
                 continue
@@ -293,6 +369,7 @@ class ISIC2018Tester:
     def reset_statistics_dict(self):
         self.classification_predictions = []
         self.classification_targets = []
+        self.classification_probabilities = []
         self.statistics_dict["seg_count"] = 0
         self.statistics_dict["cls_count"] = 0
         num_classes = (
