@@ -56,11 +56,15 @@ class LiSANetMT(nn.Module):
         self.seg_guided_cls = seg_guided_cls 
         self.cls_head_variant = cls_head_variant
 
-        if scaling_version == "BASIC":
-            base_channels = [24, 48, 64]
-            skip_channels = [24, 48, 64]
-            units = [5, 10, 10]
-            pmfs_ch = 64
+        basic_family = {
+            # Same BASIC encoder/decoder topology; only capacity changes.
+            "BASIC_LIGHT": ([16, 32, 48], [16, 32, 48], [3, 6, 6], 48),
+            "BASIC": ([24, 48, 64], [24, 48, 64], [5, 10, 10], 64),
+            "BASIC_HEAVY": ([32, 64, 96], [32, 64, 96], [7, 14, 14], 96),
+        }
+        self.basic_family = scaling_version in basic_family
+        if self.basic_family:
+            base_channels, skip_channels, units, pmfs_ch = basic_family[scaling_version]
         elif scaling_version == "SMALL":
             base_channels = [24, 24, 24]
             skip_channels = [12, 24, 24]
@@ -105,7 +109,7 @@ class LiSANetMT(nn.Module):
                     unit=units[i],
                     growth_rate=growth_rates[i],
                     downsample=True,
-                    skip=((i < 2) if scaling_version == "BASIC" else True),
+                    skip=((i < 2) if self.basic_family else True),
                     dim=dim
                 )
             )
@@ -120,7 +124,7 @@ class LiSANetMT(nn.Module):
             dim=dim
         )
 
-        if scaling_version == "BASIC":
+        if self.basic_family:
             self.up2 = torch.nn.Upsample(scale_factor=2, mode=upsample_mode)
             self.up_conv2 = basic_module(in_channel=downsample_channels[2] + skip_channels[1],
                                          base_channel=base_channels[1],
@@ -157,7 +161,7 @@ class LiSANetMT(nn.Module):
 
         if self.segmentation and seg_out_channels is not None:
             self.out_conv = ConvBlock(
-                in_channel=(downsample_channels[0] if scaling_version == "BASIC" else sum(skip_channels)),
+                in_channel=(downsample_channels[0] if self.basic_family else sum(skip_channels)),
                 out_channel=seg_out_channels,
                 kernel_size=3,
                 stride=1,
@@ -248,7 +252,7 @@ class LiSANetMT(nn.Module):
     def forward(self, x):
         outputs = {}
         
-        if self.scaling_version == "BASIC":
+        if self.basic_family:
             x1, x1_skip = self.down_convs[0](x)
             x2, x2_skip = self.down_convs[1](x1)
             x3 = self.down_convs[2](x2)

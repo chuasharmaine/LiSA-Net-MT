@@ -71,6 +71,8 @@ class ISIC2018Trainer:
         if not self.opt["optimize_params"]:
             if self.opt["resume"] is None:
                 experiment_name = opt["model_name"]
+                if opt["model_name"] == "LiSANetMT" and opt.get("scaling_version") != "BASIC":
+                    experiment_name += "_" + opt["scaling_version"].lower()
                 if opt["model_name"] == "LiSANetMT" and opt["classification"]:
                     experiment_name += "_" + opt.get("cls_head_variant", "baseline")
                 if opt.get("cls_loss") == "focal":
