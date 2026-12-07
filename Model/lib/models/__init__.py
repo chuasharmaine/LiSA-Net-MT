@@ -23,7 +23,6 @@ from .MobileNetV3 import MobileNetV3
 
 from .BreastCancerMT import BreastCancerMT
 from .MTUNetPlusPlus import MTUNetPlusPlus
-from .MBDCNN import MBDCNN
 
 from .LiSANetMT import LiSANetMT
 
@@ -81,11 +80,7 @@ def get_model_optimizer_lr_scheduler(opt):
             )
 
         elif opt["model_name"] == "MBDCNN":
-            model = MBDCNN(
-                in_channels=opt["in_channels"],
-                seg_out_channels=opt["seg_classes"] if opt["seg_classes"] is not None else 2,
-                cls_out_channels=opt["cls_classes"] if opt["cls_classes"] is not None else 7
-            )
+            raise RuntimeError("Adapted MB-DCNN runs through lib.models.mbdcnn.run (three-stage training), not train.py.")
         
 
         # proposed multitask model
@@ -244,11 +239,7 @@ def get_model(opt):
             )
 
         elif opt["model_name"] == "MBDCNN":
-            model = MBDCNN(
-                in_channels=opt["in_channels"],
-                seg_out_channels=opt["seg_classes"] if opt["seg_classes"] is not None else 2,
-                cls_out_channels=opt["cls_classes"] if opt["cls_classes"] is not None else 7
-            )
+            raise RuntimeError("Adapted MB-DCNN runs through lib.models.mbdcnn.run (three-stage evaluation), not test.py.")
 
         # proposed multitask model
         elif opt["model_name"] == "LiSANetMT":

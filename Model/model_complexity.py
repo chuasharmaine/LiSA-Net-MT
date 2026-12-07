@@ -11,9 +11,9 @@ from lib.models import DenseNet121
 from lib.models import EfficientNetV2
 from lib.models import MobileNetV3
 
-from lib.models import MBDCNN
 from lib.models import BreastCancerMT
 from lib.models import LiSANetMT
+from lib.models.mbdcnn.net.models import deeplabv3plus, deeplabv3plus_en, Xception_dilation
 
 
 def build_model(opt):
@@ -88,13 +88,6 @@ def build_model(opt):
             cls_head_variant=opt.get("cls_head_variant", "baseline")
         )
 
-    elif name == "MBDCNN":
-        return MBDCNN(
-            in_channels=opt["in_channels"],
-            seg_out_channels=opt["seg_classes"],
-            cls_out_channels=opt["cls_classes"]
-        )
-
     elif name == "BreastCancerMT":
         return BreastCancerMT(
             in_channels=opt["in_channels"],
@@ -108,6 +101,25 @@ def build_model(opt):
 
 # COMPLEXITY CALCULATOR
 def get_model_complexity(opt):
+
+    if opt["model_name"] == "MBDCNN":
+        # Three networks execute sequentially for one final prediction.
+        device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+        image = torch.zeros(1, 3, opt["img_size"], opt["img_size"], device=device)
+        mask_guided = torch.zeros(1, 4, opt["img_size"], opt["img_size"], device=device)
+        cam = torch.zeros(1, 1, opt["img_size"] // 16, opt["img_size"] // 16, device=device)
+        networks = (
+            (deeplabv3plus(num_classes=2).to(device).eval(), (image,)),
+            (Xception_dilation(input_channel=4, num_classes=7).to(device).eval(), (mask_guided,)),
+            (deeplabv3plus_en(num_classes=2).to(device).eval(), (image, cam)),
+        )
+        totals = [profile(network, inputs=inputs, verbose=False) for network, inputs in networks]
+        flops = sum(item[0] for item in totals)
+        params = sum(sum(p.numel() for p in network.parameters()) for network, _ in networks)
+        print(f"Model : {opt['display_name']} (three-network total; CAM arithmetic excluded)")
+        print(f"Params: {params / 1e6:.4f} M")
+        print(f"FLOPs : {flops / 1e9:.4f} GFLOPs")
+        return flops, params
 
     model = build_model(opt)
     model.eval()

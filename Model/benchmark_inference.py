@@ -19,7 +19,8 @@ from lib import models, utils
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Benchmark multitask-model forward-pass speed.")
-    parser.add_argument("--model", required=True, choices=["LiSANetMT", "MBDCNN", "BreastCancerMT"])
+    parser.add_argument("--model", required=True, choices=["LiSANetMT", "BreastCancerMT"],
+                        help="Single-checkpoint models only; adapted MB-DCNN uses its separate three-stage runner.")
     parser.add_argument("--pretrain_weight", required=True, help="Path to the selected model checkpoint.")
     parser.add_argument("--device", choices=["auto", "mps", "cpu", "cuda"], default="auto")
     parser.add_argument("--batch_size", type=int, default=1)

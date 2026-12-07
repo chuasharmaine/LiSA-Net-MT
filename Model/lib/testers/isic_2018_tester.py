@@ -167,6 +167,11 @@ class ISIC2018Tester:
             else:
                 self.write_classification_report()
 
+    def report_stem(self):
+        stem = os.path.splitext(self.opt["pretrain"])[0]
+        tag = self.opt.get("output_tag")
+        return f"{stem}_{tag}" if tag else stem
+
     def write_three_group_report(self):
         """Evaluate grouped predictions without changing the seven-class checkpoint."""
         class_names = [self.opt["index_to_class_dict"][i] for i in range(self.opt["cls_classes"])]
@@ -218,7 +223,7 @@ class ISIC2018Tester:
             print(f"{name}: support={support} precision={precision:.6f} "
                   f"recall={recall:.6f} f1={f1:.6f}")
 
-        stem = os.path.splitext(self.opt["pretrain"])[0]
+        stem = self.report_stem()
         summary_path = stem + "_three_group_summary.csv"
         report_path = stem + "_three_group_per_class.csv"
         confusion_path = stem + "_three_group_confusion_matrix.csv"
@@ -268,7 +273,7 @@ class ISIC2018Tester:
                 f"recall={recall:.6f} f1={f1:.6f}"
             )
 
-        checkpoint_stem = os.path.splitext(self.opt["pretrain"])[0]
+        checkpoint_stem = self.report_stem()
         report_path = checkpoint_stem + "_per_class.csv"
         confusion_path = checkpoint_stem + "_confusion_matrix.csv"
         with open(report_path, "w", newline="") as file:

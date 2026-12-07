@@ -8,6 +8,7 @@
 """
 import os
 import argparse
+import re
 
 try:
     import nni
@@ -109,7 +110,11 @@ def parse_args():
     parser.add_argument("--cv_folds", type=int, default=0, help="number of folds used to train a CV checkpoint")
     parser.add_argument("--cv_fold", type=int, default=None, help="one-based validation fold for this checkpoint")
     parser.add_argument("--three_group_report", action="store_true", help="write a separate malignant/premalignant/benign report from the seven-class checkpoint")
+    parser.add_argument("--output_tag", type=str, default=None, help="suffix for saved CSV reports (letters, numbers, underscores, hyphens)")
     args = parser.parse_args()
+
+    if args.output_tag is not None and not re.fullmatch(r"[A-Za-z0-9_-]+", args.output_tag):
+        parser.error("--output_tag must contain only letters, numbers, underscores, or hyphens")
 
     # validate cross-validation arguments
     if args.cv_folds:
@@ -180,6 +185,7 @@ def main():
     params["cv_folds"] = args.cv_folds
     params["cv_fold"] = args.cv_fold - 1 if args.cv_fold is not None else None
     params["three_group_report"] = args.three_group_report
+    params["output_tag"] = args.output_tag
 
     # launch initialization
     os.environ["CUDA_VISIBLE_DEVICES"] = params["CUDA_VISIBLE_DEVICES"]
