@@ -13,6 +13,7 @@ from lib.models import MobileNetV3
 
 from lib.models import BreastCancerMT
 from lib.models import LiSANetMT
+from lib.models import MobileNetV2MTUNet
 from lib.models.mbdcnn.net.models import deeplabv3plus, deeplabv3plus_en, Xception_dilation
 
 
@@ -93,6 +94,13 @@ def build_model(opt):
             in_channels=opt["in_channels"],
             seg_out_channels=opt["seg_classes"],
             cls_out_channels=opt["cls_classes"]
+        )
+
+    elif name == "MobileNetV2MTUNet":
+        return MobileNetV2MTUNet(
+            in_channels=opt["in_channels"],
+            seg_out_channels=opt["seg_classes"],
+            cls_out_channels=7,
         )
 
     else:
@@ -184,6 +192,7 @@ if __name__ == "__main__":
         ("LiSANetMT_CLS_PROJECTED_FUSION_SE", "classification"),
         # MULTITASK
         ("MBDCNN", "multitask"),
+        ("MobileNetV2MTUNet", "multitask"),
         ("BreastCancerMT", "multitask"),
         ("LiSANetMT_NORM", "multitask"),
         ("LiSANetMT_GUIDED", "multitask"),
