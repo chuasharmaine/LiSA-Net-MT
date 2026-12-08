@@ -14,6 +14,7 @@ from lib.models import MobileNetV3
 from lib.models import BreastCancerMT
 from lib.models import LiSANetMT
 from lib.models import MobileNetV2MTUNet
+from lib.models import MTTransUNet
 from lib.models.mbdcnn.net.models import deeplabv3plus, deeplabv3plus_en, Xception_dilation
 
 
@@ -103,6 +104,14 @@ def build_model(opt):
             cls_out_channels=7,
         )
 
+    elif name == "MTTransUNet":
+        return MTTransUNet(
+            in_channels=opt["in_channels"],
+            seg_out_channels=opt["seg_classes"],
+            cls_out_channels=opt["cls_classes"],
+            img_size=opt["img_size"],
+        )
+
     else:
         raise ValueError(f"Unknown model: {name}")
 
@@ -149,6 +158,9 @@ def get_model_complexity(opt):
         inputs=(input_tensor,),
         verbose=False
     )
+    if opt["model_name"] == "MTTransUNet":
+        # THOP omits parameter tensors in modules it cannot attach hooks to.
+        params = sum(parameter.numel() for parameter in model.parameters())
 
     print(f"Model : {opt['display_name']}")
     print(f"Params: {params / 1e6:.4f} M")
@@ -193,6 +205,7 @@ if __name__ == "__main__":
         # MULTITASK
         ("MBDCNN", "multitask"),
         ("MobileNetV2MTUNet", "multitask"),
+        ("MTTransUNet", "multitask"),
         ("BreastCancerMT", "multitask"),
         ("LiSANetMT_NORM", "multitask"),
         ("LiSANetMT_GUIDED", "multitask"),

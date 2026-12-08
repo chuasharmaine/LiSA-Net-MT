@@ -24,6 +24,7 @@ from .MobileNetV3 import MobileNetV3
 from .BreastCancerMT import BreastCancerMT
 from .MTUNetPlusPlus import MTUNetPlusPlus
 from .MobileNetV2MTUNet import MobileNetV2MTUNet
+from .MTTransUNet import MTTransUNet
 
 from .LiSANetMT import LiSANetMT
 
@@ -85,6 +86,14 @@ def get_model_optimizer_lr_scheduler(opt):
                 in_channels=opt["in_channels"],
                 seg_out_channels=opt["seg_classes"],
                 cls_out_channels=opt["cls_classes"],
+            )
+
+        elif opt["model_name"] == "MTTransUNet":
+            model = MTTransUNet(
+                in_channels=opt["in_channels"],
+                seg_out_channels=opt["seg_classes"],
+                cls_out_channels=opt["cls_classes"],
+                img_size=opt["resize_shape"][0],
             )
 
         elif opt["model_name"] == "MBDCNN":
@@ -251,6 +260,14 @@ def get_model(opt):
                 in_channels=opt["in_channels"],
                 seg_out_channels=opt["seg_classes"],
                 cls_out_channels=opt["cls_classes"],
+            )
+
+        elif opt["model_name"] == "MTTransUNet":
+            model = MTTransUNet(
+                in_channels=opt["in_channels"],
+                seg_out_channels=opt["seg_classes"],
+                cls_out_channels=opt["cls_classes"],
+                img_size=opt["resize_shape"][0],
             )
 
         elif opt["model_name"] == "MBDCNN":

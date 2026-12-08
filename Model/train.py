@@ -238,6 +238,9 @@ def main():
         params["lr_cls"] = args.lr_cls if args.lr_cls is not None else params["learning_rate"]
         params["batch_size"] = 16
 
+        if args.model == "MTTransUNet":
+            params["batch_size"] = 4  # 224-pixel transformer activations exceed the lighter models' memory use
+
     if args.model == "EGEUNet" and params["segmentation"]:
         params["learning_rate"] = 0.001
 
